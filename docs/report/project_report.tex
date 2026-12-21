@@ -1,0 +1,359 @@
+
+\documentclass[10pt,twocolumn]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\geometry{a4paper, margin=0.7in}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{siunitx}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+
+\sisetup{
+  round-mode          = places,
+  round-precision     = 4,
+  table-align-text-pre  = false,
+  table-align-text-post = false,
+  input-symbols = {}
+}
+
+\title{\textbf{Low-Power Encoder and Compressor Design for\\Approximate Radix-8 Booth Multiplier}}
+\author{ Nanda Kishore Yadla \\b23497@students.iitmandi.ac.in}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This paper presents 8-bit and 16-bit approximate multiplier architectures targeting FPGA implementation on Xilinx Artix-7. Both designs exploit a hybrid partial product reduction strategy, trading arithmetic precision in the least significant bits for significant reductions in logic area and power. The approximation level is governed by error width $W_e$ and correction width $W_c$, enabling a smooth accuracy--efficiency tradeoff. 
+\end{abstract}
+%--------------------------------------------------------------
+\section{16-bit Signed Approximate Radix-8 Booth Multiplier}
+%--------------------------------------------------------------
+
+The 16-bit signed approximate radix-8 Booth multiplier \cite{kim2024} is designed to reduce power consumption and hardware complexity while maintaining acceptable accuracy for error-resilient applications. The architecture is divided into two main stages: the Partial Product Generation (PPG) stage and the Partial Product Accumulation (PPA) stage \cite{momeni2015}.
+
+\begin{figure}[hptb]
+  \centering
+  \includegraphics[width=\columnwidth]{16bit.png}
+  \caption{Architecture of the 16-bit approximate radix-8 Booth multiplier showing PPG and PPA stages with approximate/exact regions.}
+  \label{fig:16bit}
+\end{figure}
+
+\subsection{Approximate Radix-8 Booth Encoder}
+
+In the exact radix-8 Booth scheme, four consecutive bits $\{b_{3i+2}, b_{3i+1}, b_{3i}, b_{3i-1}\}$ of the multiplier are examined to generate encoded signals $\{one_i, two_i, three_i, four_i\}$ and a sign signal $neg_i$, selecting from $\{\pm1A, \pm2A, \pm3A, \pm4A\}$. The $\pm3A$ term requires a preliminary adder, introducing a long carry chain and significant delay.
+
+The proposed approximate encoder eliminates the $\pm3A$ computation by treating it as 0 or 1, using a single XOR gate:
+\begin{equation}
+  p_{ij} = a_j \oplus b_{3i+2}
+\end{equation}
+This generates errors predominantly in the positive direction (bit flips from 0$\to$1 occur twice as often as 1$\to$0), which are later compensated by the approximate compressor.
+
+In the \textbf{exact region} (MSB, $w_e$ bits), the full radix-8 Booth encoding is preserved to maintain accuracy. In the \textbf{approximate region} (LSB, $w_c$ bits), the simplified encoder is applied.
+
+\subsection{Approximate 4-2 Compressor}
+
+The exact 4-2 compressor takes four inputs $\{x_1, x_2, x_3, x_4\}$ along with a carry-in $C_{in}$ and produces outputs \cite{momeni2015}:
+\begin{align}
+  Sum   &= (x_1 \oplus x_2) \oplus (x_3 \oplus x_4) \oplus C_{in} \\
+  Carry &= (x_1 \oplus x_2 \oplus x_3 \oplus x_4)C_{in} \nonumber\\
+        &\quad + \overline{(x_1 \oplus x_2 \oplus x_3 \oplus x_4)}\,x_4 \\
+  C_{out} &= (x_1 \oplus x_2)x_3 + \overline{(x_1 \oplus x_2)}\,x_1
+\end{align}
+
+The proposed approximate 4-2 compressor eliminates all logic gates; its outputs are directly wired to inputs:
+\begin{align}
+  Sum   &= x_2 \\
+  Carry &= x_4
+\end{align}
+This zero-gate design introduces negative-direction errors that compensate the positive-direction errors from the approximate encoder. Additionally, $neg_i$ terms are truncated in the LSB part ($i \le 2$).
+
+\subsection{PPA Architecture}
+
+As shown in Fig.~\ref{fig:16bit}, the PPA circuitry uses two stages of compression. In Stage~0, exact 4-2 compressors reduce the partial products in the MSB region, while approximate compressors handle the LSB region. Stage~1 further reduces the rows using half-adders (HA) and full-adders (FA). The approximate region is parameterised by $(w_e, w_c)$ where $w_e$ controls the encoder approximation boundary and $w_c$ controls the compressor approximation boundary.
+
+%--------------------------------------------------------------
+\section{8-bit Signed Approximate Radix-8 Booth Multiplier}
+%--------------------------------------------------------------
+
+The 8-bit version follows an identical architectural philosophy to the 16-bit design but is scaled to 8-bit signed operands. It uses the same approximate radix-8 Booth encoder and approximate 4-2 compressor in the LSB region, with exact counterparts in the MSB region.
+
+\begin{figure}[hptb]
+  \centering
+  \includegraphics[width=\columnwidth]{8bit.png}
+  \caption{Architecture of the 8-bit approximate radix-8 Booth multiplier showing the PPA circuitry with a single compression stage.}
+  \label{fig:8bit}
+\end{figure}
+
+\subsection{Approximate Radix-8 Booth Encoder}
+
+The encoder operates identically to the 16-bit variant. For 8-bit signed inputs $A$ and $B$ (two's complement), the multiplier bits are grouped into sets of four overlapping bits. The approximate encoder replaces the $\pm3A$ multiplication with the XOR-based approximation:
+\begin{equation}
+  p_{ij} = a_j \oplus b_{3i+2}
+\end{equation}
+producing positive-biased errors in the LSB ($w_e$) region.
+
+\subsection{Approximate 4-2 Compressor}
+
+The same gate-free approximate compressor is used:
+\begin{align}
+  Sum   &= x_2 \\
+  Carry &= x_4
+\end{align}
+Its negative-direction error bias compensates the encoder's positive-direction errors, yielding a balanced error distribution \cite{kim2024}.
+
+\subsection{PPA Architecture}
+
+As shown in Fig.~\ref{fig:8bit}, the 8-bit PPA uses a single stage of 4-2 compression. Exact 3:1 compressors handle the MSB columns, while approximate 3:1 compressors operate on the LSB columns (the $w_c$ region). Sign extensions and negterminals are handled as in the standard radix-8 Booth formulation.
+
+%--------------------------------------------------------------
+\section{Results}
+%--------------------------------------------------------------
+
+All designs were implemented in Verilog HDL and synthesised/implemented on a Xilinx FPGA using Vivado. Power analysis was performed using the Vivado Power Estimator with activity factors derived from simulation. Resource utilisation reports were obtained post-implementation.
+
+\subsection{Power Consumption}
+
+\subsubsection{8-bit Multiplier}
+
+\begin{figure}[hptb]
+  \centering
+  \includegraphics[width=0.65\columnwidth]{pwr_approx8.png}
+  \caption{On-chip power breakdown of the 8-bit approximate radix-8 Booth multiplier (approx, $w_e=6, w_c=6$).}
+  \label{fig:pwr8}
+\end{figure}
+
+From Fig.~\ref{fig:pwr8}, the 8-bit approximate multiplier consumes a total on-chip power of approximately \textbf{13.83\,W}, with dynamic power at 13.08\,W (95\%) and device static at 0.747\,W (5\%). The logic power is only 0.576\,W (4\%), confirming the low-logic-complexity advantage of approximation.
+
+\subsubsection{16-bit Multiplier}
+
+\begin{figure}[hptb]
+  \centering
+  \includegraphics[width=0.65\columnwidth]{pwr_approx16.png}
+  \caption{On-chip power breakdown of the 16-bit approximate radix-8 Booth multiplier (approx, $w_e=12, w_c=12$).}
+  \label{fig:pwr16}
+\end{figure}
+
+\begin{figure}[hptb]
+  \centering
+  \includegraphics[width=0.65\columnwidth]{pwr_exact16.jpeg}
+  \caption{On-chip power breakdown of the 16-bit exact radix-8 Booth multiplier.}
+  \label{fig:pwr_exact16}
+\end{figure}
+
+From Fig.~\ref{fig:pwr16} and Fig.~\ref{fig:pwr_exact16}, the 16-bit approximate multiplier (at $w_e=12, w_c=12$) consumes approximately \textbf{23.22\,W} total (dynamic: 22.475\,W, 97\%; static: 0.747\,W, 3\%), compared to \textbf{34.20\,W} for the exact design (dynamic: 33.452\,W, 98\%; static: 0.747\,W, 2\%). The approximate design achieves a reduction in logic power from 3.334\,W to 0.949\,W, demonstrating significant savings.
+
+\subsection{Resource Utilisation}
+
+\subsubsection{8-bit Multiplier}
+
+Tables~\ref{tab:res8} compares post-implementation resource utilisation between the exact and approximate 8-bit radix-8 Booth multipliers.
+
+\begin{table}[hptb]
+  \centering
+  \caption{Resource Utilisation -- 8-bit Radix-8 Booth Multiplier}
+  \label{tab:res8}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lcc}
+    \toprule
+    \textbf{Resource} & \textbf{Exact} & \textbf{Approx} \\
+    \midrule
+    Slice LUTs (17600) & 107 & 92 \\
+    Slice (4400)        & --  & 28 \\
+    LUT as Logic (17600) & -- & 92 \\
+    Bonded IOB (100)    & 32  & 54 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+From the resource utilisation data extracted from the Vivado implementation reports (ut\_exact8 and ut\_approx8), the approximate 8-bit multiplier uses \textbf{92 Slice LUTs} compared to \textbf{107} for the exact design, achieving a \textbf{14\%} reduction in LUT usage. Note: the exact design's sub-module \texttt{enc\_pp[0].ppg (pp\_gen\_8)} uses 106 LUTs, confirming that the encoder is the dominant resource consumer.
+
+\subsubsection{16-bit Multiplier}
+
+\begin{table}[hptb]
+  \centering
+  \caption{Resource Utilisation -- 16-bit Radix-8 Booth Multiplier}
+  \label{tab:res16}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lcc}
+    \toprule
+    \textbf{Resource} & \textbf{Exact} & \textbf{Approx} \\
+    \midrule
+    Slice LUTs (17600) & 396 & 82 \\
+    F7 Muxes (8800)    & --  & 2 \\
+    Slice (4400)       & --  & 25 \\
+    LUT as Logic (17600) & -- & 82 \\
+    Bonded IOB (100)   & 64  & 32 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The 16-bit approximate design (hybrid encoder top module) uses only \textbf{82 Slice LUTs} versus \textbf{396} for the exact 16-bit Booth multiplier, achieving a remarkable \textbf{79\%} reduction in LUT usage. The hybrid encoder sub-module \texttt{u0 (hybrid\_encoder)} accounts for 77 of those LUTs.
+
+\subsection{Error Statistics -- 8-bit Approximate Multiplier}
+
+Table~\ref{tab:err8} summarises the error metrics for the 8-bit approximate multiplier under different $(w_e, w_c)$ approximation configurations. MED is the Mean Error Distance, MRED is the Mean Relative Error Distance, and NMED is the Normalized MED. All cases cover the full 65,536 input combinations.
+
+\begin{table}[hptb]
+  \centering
+  \caption{Error Statistics for 8-bit Approximate Multiplier (Total cases = 65536)}
+  \label{tab:err8}
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{ccccc}
+    \toprule
+    $w_e$ & $w_c$ & MED & MRED & NMED \\
+    \midrule
+    3 & 3 & 2.2227   & 0.003672  & 0.000138 \\
+    3 & 6 & 2.2227   & 0.003672  & 0.000138 \\
+    4 & 4 & 5.1289   & 0.009232  & 0.000318 \\
+    6 & 6 & 19.941   & 0.036660  & 0.001236 \\
+    8 & 8 & 158.512  & 0.293922  & 0.009828 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+As expected, increasing $w_e$ and $w_c$ increases error metrics since more bits fall into the approximate region. At $(w_e, w_c) = (3, 3)$ and $(3, 6)$, the NMED is only $1.38 \times 10^{-4}$, indicating very high accuracy. At $(6, 6)$ (the configuration used in image processing experiments), NMED remains low at $1.236 \times 10^{-3}$, acceptable for most signal processing applications \cite{momeni2015}.
+
+\subsection{Error Statistics -- 16-bit Approximate Multiplier}
+
+Table~\ref{tab:err16} shows error metrics for the 16-bit approximate multiplier. All cases cover 4,356 sampled input pairs.
+
+\begin{table}[hptb]
+  \centering
+  \caption{Error Statistics for 16-bit Approximate Multiplier (Total cases = 4356)}
+  \label{tab:err16}
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{ccccc}
+    \toprule
+    $w_e$ & $w_c$ & MED & MRED & NMED \\
+    \midrule
+    6  & 6  & 15.878   & $1.0\times10^{-5}$  & $9.84\times10^{-4}$ \\
+    10 & 10 & 762.292  & $2.5\times10^{-5}$  & $4.726\times10^{-2}$ \\
+    12 & 12 & 3561.546 & $1.19\times10^{-4}$ & $2.208\times10^{-1}$ \\
+    13 & 14 & 9755.027 & $3.82\times10^{-4}$ & $6.048\times10^{-1}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The 16-bit multiplier shows a strong sensitivity to approximation level. At $(w_e,w_c)=(6,6)$, NMED is $9.84\times10^{-4}$, which is excellent. However, at $(13,14)$, NMED reaches $0.6$, reflecting heavily degraded accuracy as almost the entire datapath is approximated.
+
+%--------------------------------------------------------------
+\section{Image Processing}
+%--------------------------------------------------------------
+
+To validate the practical utility of the approximate multipliers, two image processing applications were implemented: grayscale image embossing with the 8-bit multiplier and edge detection with the 16-bit multiplier. These applications are inherently error-resilient and commonly used in embedded vision systems, making them suitable candidates for approximate computing \cite{kim2024,momeni2015}.
+
+\subsection{Embossing Grayscale Lena Image Using 8-bit Approximate Multiplier}
+
+Image embossing is achieved by convolving the image with a $3\times3$ emboss kernel. The kernel used is:
+\begin{equation}
+  K_{\text{emboss}} = \begin{bmatrix} -2 & -1 & 0 \\ -1 & 1 & 1 \\ 0 & 1 & 2 \end{bmatrix}
+\end{equation}
+Each kernel multiplication is performed using the 8-bit approximate radix-8 Booth multiplier. Fig.~\ref{fig:emb8} shows the embossed outputs for the standard Lena test image at various $(w_e, w_c)$ settings, compared with the exact result.
+
+\begin{figure}[hptb]
+  \centering
+  \includegraphics[width=\columnwidth]{8.jpeg}
+  \caption{Embossed Lena image: Original, Exact, and approximate results for varying $(w_e, w_c)$ using 8-bit approximate radix-8 Booth multiplier.}
+  \label{fig:emb8}
+\end{figure}
+
+Table~\ref{tab:img8} presents the image quality metrics (MSE, PSNR, SSIM) comparing the approximate embossed output with the exact embossed output.
+
+\begin{table}[hptb]
+  \centering
+  \caption{Image Quality Metrics -- 8-bit Embossing (Lena)}
+  \label{tab:img8}
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{ccccc}
+    \toprule
+    $w_e$ & $w_c$ & MSE & PSNR (dB) & SSIM \\
+    \midrule
+    3 & 3 & 2.575  & 44.02 & 0.9913 \\
+    3 & 6 & 2.575  & 44.02 & 0.9913 \\
+    5 & 6 & 237.96 & 24.37 & 0.6926 \\
+    6 & 7 & 903.14 & 18.57 & 0.4837 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+At $(w_e,w_c)=(3,3)$ and $(3,6)$, the PSNR is 44.02\,dB and SSIM is 0.991, indicating near-perfect visual quality. As the approximation region widens, image quality degrades, with PSNR dropping to 18.57\,dB and SSIM to 0.484 at $(6,7)$, which is visually noticeable as seen in Fig.~\ref{fig:emb8}.
+
+\subsection{Edge Detection Using Sobel with 16-bit Approximate Booth Multiplier}
+
+Sobel edge detection convolves the image with horizontal and vertical kernels to compute the gradient magnitude. The Sobel kernels used are:
+\begin{equation}
+  K_x = \begin{bmatrix} -1 & 0 & 1 \\ -2 & 0 & 2 \\ -1 & 0 & 1 \end{bmatrix}, \quad
+  K_y = \begin{bmatrix} -1 & -2 & -1 \\ 0 & 0 & 0 \\ 1 & 2 & 1 \end{bmatrix}
+\end{equation}
+where $K_x$ detects vertical edges (horizontal gradient) and $K_y$ detects horizontal edges (vertical gradient). The gradient magnitude is approximated as $|G_x| + |G_y|$. Each convolution multiply is performed by the 16-bit approximate radix-8 Booth multiplier \cite{kim2024}.
+
+\begin{figure}[hptb]
+  \centering
+  \includegraphics[width=\columnwidth]{collage_16.png}
+  \caption{Sobel edge detection on Lena image: Original, Exact, and approximate results for varying $(w_e, w_c)$ using 16-bit approximate radix-8 Booth multiplier.}
+  \label{fig:edge16}
+\end{figure}
+
+Table~\ref{tab:img16} presents the image quality metrics for different approximation levels applied to the 16-bit Sobel edge detection.
+
+\begin{table}[hptb]
+  \centering
+  \caption{Image Quality Metrics -- 16-bit Sobel Edge Detection (Lena)}
+  \label{tab:img16}
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{ccccc}
+    \toprule
+    $w_e$ & $w_c$ & MSE & PSNR (dB) & SSIM \\
+    \midrule
+    9  & 9  & 15282.52 & 6.29  & 0.3213 \\
+    10 & 10 & 7880.23  & 9.17  & 0.5670 \\
+    12 & 12 & 543.26   & 20.78 & 0.9096 \\
+    13 & 14 & 543.26   & 20.78 & 0.9096 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+At $(w_e,w_c)=(12,12)$ and $(13,14)$, the PSNR is 20.78\,dB with SSIM of 0.91, indicating acceptable edge-detection quality despite significant approximation. The results at $(9,9)$ show severe degradation (PSNR~6.29\,dB), confirming that aggressive approximation with 16-bit data requires careful tuning. As visible in Fig.~\ref{fig:edge16}, the $(12,12)$ and $(13,14)$ configurations produce edge maps closely resembling the exact Sobel output.
+
+As an additional qualitative example, Fig.~\ref{fig:filter0} presents another sample of 16-bit approximate Booth multiplier applied to image filtering, demonstrating the versatility of the design across different image processing tasks.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\columnwidth]{FIlter0.png}
+  \caption{Additional image processing result using 16-bit approximate radix-8 Booth multiplier.}
+  \label{fig:filter0}
+\end{figure}
+
+%--------------------------------------------------------------
+\begin{thebibliography}{9}
+
+\bibitem{kim2024}
+J. Kim, G. Park, and Y. Lee,
+``Low-Power Encoder and Compressor Design for Approximate Radix-8 Booth Multiplier,''
+in \textit{2024 IEEE International Symposium on Circuits and Systems (ISCAS)},
+pp. 1--5, 2024.
+DOI: 10.1109/ISCAS58744.2024.10558596
+
+\bibitem{momeni2015}
+A. Momeni, J. Han, P. Montuschi, and F. Lombardi,
+``Design and Analysis of Approximate Compressors for Multiplication,''
+\textit{IEEE Transactions on Computers},
+vol. 64, no. 4, pp. 984--994, Apr. 2015.
+DOI: 10.1109/TC.2014.2308214
+
+\bibitem{park2022}
+G. Park, J. Kung, and Y. Lee,
+``Simplified Compressor and Encoder Designs for Low-Cost Approximate Radix-4 Booth Multiplier,''
+\textit{IEEE Transactions on Circuits and Systems II: Express Briefs},
+vol. 70, no. 3, pp. 1154--1158, 2022.
+
+\end{thebibliography}
+
+\end{document}

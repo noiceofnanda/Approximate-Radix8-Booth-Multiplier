@@ -1,0 +1,11 @@
+*.log
+*.jou
+*.cdslck*
+.env
+.Xil/
+*.cache/
+*.runs/
+*.sim/
+*.hw/
+*.ip_user_files/
+__pycache__/
